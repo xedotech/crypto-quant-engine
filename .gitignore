@@ -1,4 +1,33 @@
+# Python / Packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
 secrets.py
+*.pem
+*.key
+
+# Runtime data & logs
 data/
 misc/
+*.log

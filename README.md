@@ -1,154 +1,142 @@
-# Crypto Trading Bot Framework using the Gemini Exchange
-:moneybag: Python bindings for trading Bitcoin, Ethereum, & USD on the Gemini.com Exchange API.
+# Crypto Quant Engine
+
+A modern, security-first **Python 3.11+** crypto quantitative backtesting, paper-trading simulation, and **Bellman-Ford triangular arbitrage detection** engine.
+
+[![CI](https://github.com/xedotech/crypto-quant-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/xedotech/crypto-quant-engine/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
 ---
-## ARCHIVED: Use https://github.com/ccxt/ccxt
+
+## Core Capabilities
+
+- **Security-First Paper Execution**: Zero hardcoded secrets (`secrets_default.py` removed; `.env.example` included). All execution defaults strictly to `mode="paper"` and `dry_run=True` with explicit `LiveTradingGuardrailError` protection against accidental live order routing.
+- **Pure-NumPy Technical Indicators (`cryptoquant.indicators`)**: Fast, vectorized implementations of `sma`, `ema`, Wilder `rsi`, `bollinger_bands`, `macd`, and Wilder `atr`.
+- **5 Typed Quantitative Strategies (`cryptoquant.strategies`)**:
+  - `EMACrossoverStrategy`
+  - `RSIMeanReversionStrategy`
+  - `BollingerBreakoutStrategy` (supports `"breakout"` and `"reversion"` modes)
+  - `MACDMomentumStrategy`
+  - `GeometricGridStrategy`
+- **Bellman-Ford Arbitrage Detector (`cryptoquant.arbitrage`)**: Finds profitable triangular and cross-pair arbitrage loops over directed exchange rate graphs using additive log weights:
+
+  $$w(u \to v) = -\ln\bigl(R_{u \to v} \cdot (1 - \text{taker\_fee})\bigr)$$
+
+  Negative-weight cycles correspond strictly to fee-adjusted profitable arbitrage loops (`net_multiplier > 1.0`), automatically rejecting cycles whose spread is wiped out by taker fees.
+- **Event-Driven Backtester & Paper Simulator (`cryptoquant.backtester`)**: Supports configurable maker/taker fees (bps), slippage (bps), stop-loss, take-profit, trailing-stop, and bounded `fixed_fraction` / `kelly_fraction` position sizing.
+- **Institutional Risk Tearsheets (`cryptoquant.metrics`)**: Computes Total Return, CAGR, Sharpe Ratio, Sortino Ratio, Calmar Ratio, Max Drawdown, Drawdown Duration, Win Rate, Profit Factor, Expectancy, and exports GitHub-flavored Markdown and RFC-compliant JSON tearsheets.
+- **Offline CLI (`cryptoquant`)**: Run `demo`, `backtest`, and `arb-scan` completely offline using deterministic synthetic OHLCV series, local CSV candles, or custom rate-graph JSON files.
+
+---
 
 ## Quickstart
 
-1. **Download & install**
+Requires **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) (or `pip`).
+
+### Run the Offline Demo
+
 ```bash
-git clone https://github.com/pirate/cryto-trader.git
-cd crypto-trader
-pip3 install -r requirements.txt
+uv run --with numpy cryptoquant demo
 ```
 
-2. **Open https://exchange.gemini.com/settings/api and get an API key & secret**
+### Backtest a Strategy & Export Tearsheet
+
 ```bash
-cp secrets_default.py secrets.py
-nano secrets.py  # add key & secret here
+uv run --with numpy cryptoquant backtest \
+  --strategy ema \
+  --regime mixed \
+  --bars 240 \
+  --sizing kelly \
+  --stop-loss 0.05 \
+  --take-profit 0.12 \
+  --format markdown
 ```
 
-3. **Start hacking!**
-```python
-import gemini_api as api
-from symbols import Order, ETH, USD
+You can also supply your own OHLCV CSV file (`timestamp,open,high,low,close,volume` or `close` only):
 
-current_price = USD(api.ticker('ethusd')['last'])
-if current_price > USD(950.00):
-    buy_order = Order(api.new_order('buy', 'ethusd', ETH(0.001), current_price))
-
-    for event in order_events(buy_order.id):
-        print(event)
-```
-
-4. **(Optional) run the example bot**
 ```bash
-nano settings.py                   # Confirm your bot parameters
-python3 ./example.py ethusd        # Run the example theshold bot
+uv run --with numpy cryptoquant backtest --csv path/to/ohlcv.csv --strategy rsi --format json --out tearsheet.json
 ```
 
-## Configuration
+### Scan Exchange Rates for Triangular Arbitrage
 
- - **API Key Secrets:** `secrets.py`
- - **Bot Settings:** `settings.py`
-
-## API Documentation
-
-```python
-import gemini_api as api
-from symbols import Order, USD, BTC, ETH
-```
-
-### Data Types
-
-**Currencies:**
- 
- - `symbols.USD`: US Dollar `USD(1.25)`
- - `symbols.BTC`: Bitcoin   `BTC(0.000001)`
- - `symbols.ETH`: Ethereum  `ETH(0.0001)`
-
-All currency symbols are based on the base type `symbols.Currency`.
-
-**Order:**
-All API functions that deal with order data like `new_order` or `order_status` return a raw json dict from Gemini with the schema below.  It can be converted to a type-checked python object by using `Order(order_json)`.
-```python
-order_json = {
-    "order_id": "44375901",
-    "id": "44375901",
-    "symbol": "btcusd",
-    "exchange": "gemini",
-    "avg_execution_price": "400.00",
-    "side": "buy",
-    "type": "exchange limit",
-    "timestamp": "1494870642",
-    "timestampms": 1494870642156,
-    "is_live": False,
-    "is_cancelled": False,
-    "is_hidden": False,
-    "was_forced": False,
-    "executed_amount": "3",
-    "remaining_amount": "0",
-    "options": [],
-    "price": "400.00",
-    "original_amount": "3",
-}
-buy_order = Order(order_json)
-order_id = buy_order.id       # values can be accessed as properties
-```
-
-### REST API Functions
-The Gemini REST API functions documentation can be found here:  
-https://docs.gemini.com/rest-api/#requests
-
-**`api.ticker(symbol: str) -> dict`:**  
-Get the ticker price info for a given symbol, e.g.:
-```python
-ticker_info = api.ticker('ethusd')
-# {'bid': '914.00', 'ask': '914.44', 'volume': {'ETH': '94530.56656129', 'USD': '83955829.9730076926', 'timestamp': 1515014100000}, 'last': '915.39'}
-last_price = USD(ticker_info['last'])
-```
-
-**`api.new_order(side: str, symbol: str, amt: Currency, price: Currency) -> dict`:**  
-Submit a new order to Gemini, e.g:
-```python
-buy_order = Order(api.new_order('buy', 'ethusd', ETH(0.01), USD(965)))
-sell_order = Order(api.new_order('sell', 'ethusd', ETH(0.01), USD(965)))
-```
-
-**`api.order_status(order_id: str) -> dict`:**  
-Get the updated order info json from Gemini for a given order_id, e.g.:
-```python
-buy_order = Order(api.order_status('44375901'))
-print(buy_order.filled_amt)
-```
-
-### WebSocket API Functions
-The Gemini WebSocket API functions documentation can be found here:  
-https://docs.gemini.com/websocket-api/#websocket-request
-
-**`api.order_events(order_id: str) -> Generator[dict]`:**  
-Get a live-updating stream of order events via WebSocket e.g.:
-```python
-for event in api.order_events('44375901'):
-    print(event)
-```
-
-## Example Bot
-
-<img src="https://i.imgur.com/Hi3EYym.png" width="500px"/>
-
-`example.py` is a simple example bot that randomly creates some initial buys, then sells the moment it makes a certain threshold percentage of profit.
-
-It might profit if the market is trending upwards, but generally this strategy [doesn't work](https://gist.github.com/pirate/eac582480aa34b5adda9e6adc1878190) if you want to make any real money.  This code serves as a boilerplate example upon which to build other, more advanced bots.
-
-This type of tight, risk-averse bot will only make small profits because it never waits for big upward trends to max out, it sells as soon as it goes in the green.  The days where it starts in the red and stays there also end up sucking much of the profit away.
-
-## Roadmap
-
-* Write a meta-trader that spawns multiple traders with tweaked parameters to see which ones make the most money
-* Add GDAX/Coinbase Exchange API bindings
-* Add Bitfinex Exchange API bindings
-
-## Developer Info
-
-This library is built on Python 3.6 and uses MyPy for type checking.
-
-**Check MyPy types:**
 ```bash
-env MYPYPATH=./stubs mypy example.py
+uv run --with numpy cryptoquant arb-scan --fee-bps 10 --capital 10000
 ```
+
+Or scan a custom JSON rate graph:
+
+```bash
+uv run --with numpy cryptoquant arb-scan --rates-json rates.json --fee-bps 10 --format json
+```
+
+---
+
+## Python API Example
+
+```python
+from cryptoquant import (
+    ArbitrageGraph,
+    BacktestConfig,
+    Backtester,
+    EMACrossoverStrategy,
+    generate_synthetic_ohlcv,
+    to_markdown_tearsheet,
+)
+
+# 1. Paper-mode quantitative backtest
+series = generate_synthetic_ohlcv(bars=240, regime="mixed", seed=42, symbol="BTC/USD")
+config = BacktestConfig(
+    initial_capital=10_000.0,
+    taker_fee_bps=10.0,
+    slippage_bps=5.0,
+    stop_loss_pct=0.05,
+    take_profit_pct=0.12,
+    sizing_method="kelly_fraction",
+)
+result = Backtester(config).run(series, EMACrossoverStrategy(), symbol="BTC/USD")
+print(to_markdown_tearsheet(result.metrics, strategy_name=result.strategy_name))
+
+# 2. Bellman-Ford triangular arbitrage scan
+graph = ArbitrageGraph(default_taker_fee_bps=10.0)
+graph.add_edge("USD", "BTC", rate=1 / 60_000.0, exchange="exchange-a")
+graph.add_edge("BTC", "ETH", rate=20.0, exchange="exchange-b")
+graph.add_edge("ETH", "USD", rate=3_060.0, exchange="exchange-c")
+for opp in graph.detect_opportunities():
+    print(opp.cycle, f"{opp.net_roi * 100:.3f}% net ROI")
+```
+
+---
+
+## Development & Verification
+
+```bash
+# Run full pytest suite
+uv run --with numpy --with pytest pytest -v
+
+# Run ruff static analysis
+uv run --with ruff ruff check src tests
+```
+
+---
+
+## Upstream Attribution & Enhancements
+
+This project is modernized and expanded from the MIT-licensed upstream repository **[pirate/crypto-trader](https://github.com/pirate/crypto-trader)** (`Copyright (c) 2015 Nick Sweeting`, MIT License).
+
+### What Was Modernized & Upgraded
+
+| Area | Upstream `pirate/crypto-trader` | Upgraded `xedotech/crypto-quant-engine` |
+| --- | --- | --- |
+| **Runtime & Packaging** | Flat Python 3.6 scripts (`example.py`, `gemini_api.py`, `requirements.txt`) | Clean `src/cryptoquant/` layout, `pyproject.toml`, Python 3.11+ typing, `cryptoquant` CLI |
+| **Security & Guardrails** | `secrets_default.py` template & direct live Gemini REST/WS order calls | Removed `secrets_default.py`; added `.env.example`, secret redaction, and strict paper/dry-run guardrails (`LiveTradingGuardrailError`) |
+| **Quantitative Signal Stack** | Random buy thresholds with simple gain/loss exit loop | Pure-NumPy `sma`, `ema`, Wilder `rsi`, `bollinger_bands`, `macd`, `atr` + 5 typed strategies (`EMA`, `RSI`, `Bollinger`, `MACD`, `GeometricGrid`) |
+| **Arbitrage Detection** | Not present | Bellman-Ford triangular & cross-pair cycle detector with `-log(rate * (1 - taker_fee))` fee-aware weights |
+| **Execution & Sizing** | Hardcoded min/max USD order amounts, no slippage/fee modeling | Event-driven bar-by-bar paper simulator with maker/taker bps fees, slippage bps, SL/TP/trailing stops, fixed & bounded Kelly sizing |
+| **Analytics & CI** | Plain stdout prints and file-based JSON order logs | Sharpe, Sortino, Calmar, CAGR, Max Drawdown, Profit Factor, Expectancy + Markdown/JSON tearsheets, 24+ `pytest` tests, `ruff`, GitHub Actions CI |
+
+---
 
 ## Disclaimer
 
-I'm not responsible for any money you lose from this code.  The code is MIT Licensed.
+This software is provided for **research, educational backtesting, and paper-trading simulation purposes only**. Nothing in this repository constitutes financial advice. See [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md) for details.
